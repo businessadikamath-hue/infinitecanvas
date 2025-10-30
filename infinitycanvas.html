@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Infinity Canvas</title>
+    
+    <!-- Load Raleway Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Raleway:wght@300;600;800&display=swap" rel="stylesheet">
+    
+    <style>
+        /* --- 1. CSS Variables for Theming (More Muted Colors) --- */
+        :root {
+            /* Theme Color Palette (Muted, Deep Tones) */
+            --theme-sage: #5e736e; /* Muted Green */
+            --theme-sage-rgb: 94, 115, 110;
+
+            --theme-slate-blue: #5b6770; /* Muted Slate Blue */
+            --theme-slate-blue-rgb: 91, 103, 112;
+
+            --theme-dusty-rose: #8f727c; /* Muted Rose/Mauve */
+            --theme-dusty-rose-rgb: 143, 114, 124;
+
+            --theme-ochre: #8b795e; /* Muted Ochre/Brown */
+            --theme-ochre-rgb: 139, 121, 94;
+
+            --theme-deep-taupe: #706861; /* Deep Taupe */
+            --theme-deep-taupe-rgb: 112, 104, 97;
+            
+            /* Default Theme Color (Applied by JS) */
+            --primary-accent: var(--theme-sage);
+            --primary-accent-rgb: var(--theme-sage-rgb);
+            
+            /* Core Background Colors */
+            --bg-dark: #121212;
+            --bg-canvas: #222222;
+            --bg-note: #333333;
+            --bg-header: #444444;
+            --text-color: #f1f1f1;
+            
+            /* Font Setup */
+            --font-main: 'Raleway', sans-serif;
+            --font-weight-thin: 300;
+            --font-weight-bold: 600;
+        }
+
+        /* --- 2. Global Setup & Panning Viewport --- */
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden; 
+            font-family: var(--font-main); 
+            font-weight: var(--font-weight-thin); 
+            transition: background-color 0.3s;
+        }
+
+        #canvas-viewport {
+            width: 100%;
+            height: 100%;
+            position: relative;
+            cursor: grab;
+            /* Background position is now tied 1:1 to content layer by JS */
+            /* No transition here for crisp 1:1 movement */
+        }
+        
+        #canvas-viewport.panning {
+            cursor: grabbing;
+        }
+
+        /* The content layer (size determined by JS) */
+        #content {
+            position: absolute;
+            top: 0;
+            left: 0;
+            transition: background-color 0.3s, width 0.3s, height 0.3s, top 0.3s, left 0.3s;
+        }
+        
+        /* --- 3. Theme Styles (NEW Crowded Dot Grid) --- */
+        body.theme-dark { background-color: var(--bg-dark); color: var(--text-color); }
+        body.theme-dark #canvas-viewport {
+            background-color: var(--bg-canvas);
+            /* New abstract, crowded dot pattern */
+            background-image:
+                /* Smallest dots, most crowded */
+                radial-gradient(circle at 10px 10px, #666 1px, transparent 1px),
+                radial-gradient(circle at 35px 40px, #666 1px, transparent 1px),
+                radial-gradient(circle at 15px 55px, #666 1px, transparent 1px),
+                /* Medium dots */
+                radial-gradient(circle at 20px 30px, #777 2px, transparent 2px),
+                radial-gradient(circle at 50px 15px, #777 2px, transparent 2px),
+                /* Larger dots */
+                radial-gradient(circle at 45px 45px, #888 3px, transparent 3px);
+            background-size: 60px 60px; /* Base tile size */
+        }
+
+        /* Light Theme */
+        body.theme-light { background-color: #f0f0f0; color: #111; }
+        body.theme-light #canvas-viewport {
+            background-color: #fff;
+             /* New abstract, crowded dot pattern (Light) */
+            background-image:
+                /* Smallest dots, most crowded */
+                radial-gradient(circle at 10px 10px, #ddd 1px, transparent 1px),
+                radial-gradient(circle at 35px 40px, #ddd 1px, transparent 1px),
+                radial-gradient(circle at 15px 55px, #ddd 1px, transparent 1px),
+                /* Medium dots */
+                radial-gradient(circle at 20px 30px, #ccc 2px, transparent 2px),
+                radial-gradient(circle at 50px 15px, #ccc 2px, transparent 2px),
+                /* Larger dots */
+                radial-gradient(circle at 45px 45px, #bbb 3px, transparent 3px);
+            background-size: 60px 60px; /* Base tile size */
+        }
+        
+        .note {
+            background: var(--bg-note);
+            border: 1px solid #555;
+            color: var(--text-color);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+            transition: box-shadow 0.2s ease-out, transform 0.15s, height 0.3s, opacity 0.2s; 
+        }
+        .note-header {
+            background: var(--bg-header);
+            border-bottom: 3px solid var(--primary-accent);
+        }
+        .note-content {
+            background: var(--bg-note);
+            color: var(--text-color);
+            transition: height 0.3s; 
+        }
+
+        /* --- 4. UI Controls (Sleek, Aesthetic, Translucent) --- */
+        .ui-container, .ui-top-right {
+            position: fixed;
+            z-index: 1000;
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            opacity: 0.8; 
+            transition: opacity 0.2s;
+        }
+        
+        .ui-container:hover, .ui-top-right:hover { opacity: 1; }
+
+        .ui-container { top: 20px; left: 20px; flex-direction: column; }
+        
+        .ui-top-right {
+            top: 20px;
+            right: 20px;
+            flex-direction: row-reverse; 
+            align-items: center;
+        }
+        
+        /* Settings Label - Hidden by default, controlled by JS */
+        #settings-label {
+            font-weight: var(--font-weight-thin);
+            font-size: 18px;
+            color: var(--text-color);
+            white-space: nowrap;
+            opacity: 0;
+            visibility: hidden; /* Takes it out of flow when hidden */
+            transition: opacity 0.3s, visibility 0.3s;
+        }
+
+        /* Universal Button Styling */
+        button {
+            border: none;
+            border-radius: 8px;
+            padding: 10px 15px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: var(--font-weight-bold);
+            transition: transform 0.1s, opacity 0.1s, box-shadow 0.2s, background-color 0.2s;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        /* New hover animation for buttons */
+        button:hover { 
+            opacity: 1; 
+            transform: translateY(-1px) scale(1.02); 
+            box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        }
+        #create-note-btn { background: #111; color: #fff; }
+        #settings-toggle { padding: 8px 10px; background: var(--bg-header); color: var(--text-color); font-size: 20px; line-height: 1; }
+        
+        /* Animations */
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.05); } 100% { transform: scale(1); } }
+        /* Removed typing-pulse, replaced with static opacity */
+
+        #settings-toggle.spinning { animation: spin 1s ease-out; } 
+        #create-note-btn.pulsing { animation: pulse 0.5s ease-out; }
+        
+        /* --- 5. Settings Panel (Slide-down position) --- */
+        #settings-panel {
+            position: absolute; 
+            top: 50px; /* Positioned right below the button */
+            right: 0;
+            width: 160px; 
+            background: var(--bg-note); 
+            z-index: 999;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.5);
+            /* Start slightly above its final position */
+            transform: translateY(-10px); 
+            transition: opacity 0.3s ease-out, transform 0.3s ease-out; 
+            padding: 15px;
+            border-radius: 8px;
+            display: block; 
+            border: 1px solid #555;
+            opacity: 0;
+            pointer-events: none; 
+        }
+        #settings-panel.open {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateY(0); /* Move to final position */
+        }
+
+        .setting-group {
+            margin-bottom: 20px;
+            padding-bottom: 10px;
+            border-bottom: 1px solid #555;
+        }
+        .setting-group h3 {
+            font-size: 15px;
+            font-weight: var(--font-weight-bold);
+            margin-top: 0;
+            margin-bottom: 10px;
+            color: var(--text-color);
+        }
+        
+        /* Shared Toggle Switch Styling (Theme & Boundaries) */
+        .theme-switch-container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .theme-switch {
+            position: relative;
+            display: inline-block;
+            width: 48px;
+            height: 24px;
+        }
+        .theme-switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute;
+            cursor: pointer;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background-color: #666;
+            transition: 0.4s;
+            border-radius: 24px;
+        }
+        .slider:before {
+            position: absolute;
+            content: "";
+            height: 18px;
+            width: 18px;
+            left: 3px;
+            bottom: 3px;
+            background-color: #fff;
+            transition: 0.4s;
+            border-radius: 50%;
+        }
+        input:checked + .slider { background-color: var(--primary-accent); }
+        input:checked + .slider:before { transform: translateX(24px); }
+        
+        /* Accent Color Dropdown */
+        #accent-color-select {
+            width: 100%;
+            padding: 5px;
+            border-radius: 4px;
+            border: 1px solid #555;
+            background: var(--bg-header);
+            color: var(--text-color);
+            font-size: 14px;
+            font-family: var(--font-main);
+        }
+
+        /* --- 6. Note Styling --- */
+        .note {
+            position: absolute;
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden; 
+            min-width: 150px;
+            min-height: 100px;
+            cursor: default; 
+        }
+        
+        /* NEW: Translucent when typing */
+        .note:focus-within { 
+            animation: none; /* Removed pulse */
+            opacity: 0.9; /* Make translucent */
+            box-shadow: 0 0 10px 4px rgba(var(--primary-accent-rgb), 0.3), 0 4px 12px rgba(0,0,0,0.4); /* Keep a subtle glow */
+        }
+        .note.is-dragging { z-index: 998; animation: none; opacity: 1; } /* Ensure opacity is 1 when dragging */
+
+        .note-header {
+            padding: 8px 12px;
+            cursor: move;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .note-title {
+            font-weight: var(--font-weight-bold);
+            outline: none;
+            padding: 2px 4px;
+            border-radius: 3px;
+            flex-grow: 1;
+            font-size: 16px;
+        }
+        .note-title[contenteditable="true"] {
+            outline: 2px solid var(--primary-accent);
+            box-shadow: none;
+            background: transparent;
+        }
+
+        .note-body { position: relative; }
+        .note-content {
+            width: 100%;
+            height: 100px; 
+            border: none;
+            outline: none;
+            padding: 12px;
+            font-size: 15px;
+            line-height: 1.6;
+            box-sizing: border-box; 
+            resize: none; 
+            background: transparent;
+            color: inherit;
+            overflow: hidden; 
+            font-family: var(--font-main);
+            font-weight: var(--font-weight-thin);
+        }
+        
+        .collapse-toggle {
+            width: 18px;
+            height: 18px;
+            border: 2px solid var(--primary-accent);
+            border-radius: 50%;
+            margin-left: 10px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.2s;
+        }
+        
+        .note.collapsed .collapse-toggle { background-color: var(--primary-accent); }
+        .note.collapsed { height: auto !important; min-height: 0; }
+        .note.collapsed .note-body { display: none; }
+    </style>
+
+</head>
+<body class="theme-dark">
+
+    <div id="canvas-viewport">
+        <!-- Content size is now set by updateCanvasSize() in JS -->
+        <div id="content"> 
+        </div>
+    </div>
+    
+    <!-- UI Controls (Top Left) -->
+    <div class="ui-container">
+        <button id="create-note-btn">
+            <!-- Sticky Note Icon SVG -->
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3z"/><path d="M15 3v5h5"/></svg>
+            New Note
+        </button>
+    </div>
+    
+    <!-- Settings Toggle (Top Right) -->
+    <div class="ui-top-right">
+        <!-- Settings Panel is positioned absolutely inside ui-top-right -->
+        <div id="settings-panel">
+            
+            <!-- Canvas Bounds Setting REMOVED -->
+
+            <!-- Accent Color Dropdown (More Muted Options) -->
+            <div class="setting-group">
+                <h3>Accent Color</h3>
+                <select id="accent-color-select">
+                    <option value="--theme-sage:--theme-sage-rgb" selected>Sage Green</option>
+                    <option value="--theme-slate-blue:--theme-slate-blue-rgb">Slate Blue</option>
+                    <option value="--theme-dusty-rose:--theme-dusty-rose-rgb">Dusty Rose</option>
+                    <option value="--theme-ochre:--theme-ochre-rgb">Muted Ochre</option>
+                    <option value="--theme-deep-taupe:--theme-deep-taupe-rgb">Deep Taupe</option>
+                </select>
+            </div>
+            
+            <!-- Theme Toggle -->
+            <div class="setting-group" style="border-bottom: none;">
+                <h3>Theme Mode</h3>
+                <div class="theme-switch-container">
+                    <span>Dark / Light</span>
+                    <label class="theme-switch">
+                        <input type="checkbox" id="theme-toggle-input">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+            </div>
+        </div>
+        
+        <!-- Label only visible when panel is open -->
+        <span id="settings-label">Settings</span>
+        
+        <button id="settings-toggle" title="Settings">
+            <!-- Sleek Gear Icon (SVG) -->
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09A1.65 1.65 0 0 0 15 4.6a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+    </div>
+
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+
+            // --- 1. Get DOM Elements ---
+            const viewport = document.getElementById('canvas-viewport');
+            const content = document.getElementById('content');
+            const createNoteBtn = document.getElementById('create-note-btn');
+            
+            // Settings Elements
+            const settingsToggleBtn = document.getElementById('settings-toggle');
+            const settingsPanel = document.getElementById('settings-panel');
+            const settingsLabel = document.getElementById('settings-label');
+            const themeToggleInput = document.getElementById('theme-toggle-input');
+            const colorSelect = document.getElementById('accent-color-select');
+            
+            // Bounds elements are removed
+
+            // --- 2. State Variables ---
+            let activeElement = null; 
+            let action = null; 
+            let resizeEdge = null; 
+            const resizeBorderWidth = 20; // Easier to grab
+            let startX, startY, startWidth, startHeight, startLeft, startTop;
+
+            // Panning State
+            let isPanning = false;
+            let panStartX = 0;
+            let panStartY = 0;
+            let panOffsetX = 0;
+            let panOffsetY = 0;
+            
+            // Canvas Boundary State (REMOVED)
+            // const isInfinite = false; // Always bordered
+            // CONTENT_SIZE_INFINITE is removed
+
+            // --- 3. Initial Setup ---
+            
+            function setAccent(colorVar, rgbVar) {
+                document.documentElement.style.setProperty('--primary-accent', `var(${colorVar})`);
+                document.documentElement.style.setProperty('--primary-accent-rgb', `var(${rgbVar})`);
+            }
+
+            // Initial Theme and Accent check
+            const isDarkModePreferred = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            if (isDarkModePreferred) {
+                document.body.classList.add('theme-dark');
+                themeToggleInput.checked = false; 
+            } else {
+                document.body.classList.add('theme-light');
+                themeToggleInput.checked = true;
+            }
+            setAccent('--theme-sage', '--theme-sage-rgb'); 
+            
+            // Bounds toggle setup is removed
+
+            // --- 4. UI and Settings Event Listeners ---
+            
+            // Toggle Settings Panel and Spin Gear
+            settingsToggleBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const isOpen = settingsPanel.classList.toggle('open');
+                
+                // Toggle label visibility (Only show when panel is open)
+                settingsLabel.style.opacity = isOpen ? 1 : 0;
+                settingsLabel.style.visibility = isOpen ? 'visible' : 'hidden';
+
+                // Spin animation
+                settingsToggleBtn.classList.add('spinning');
+                setTimeout(() => {
+                    settingsToggleBtn.classList.remove('spinning');
+                }, 1000); 
+            });
+            
+            // Hide settings panel if clicking anywhere else
+            document.addEventListener('click', (e) => {
+                if (settingsPanel.classList.contains('open') && 
+                    !settingsPanel.contains(e.target) && 
+                    e.target !== settingsToggleBtn && 
+                    e.target !== settingsLabel) {
+                    settingsPanel.classList.remove('open');
+                    settingsLabel.style.opacity = 0;
+                    settingsLabel.style.visibility = 'hidden';
+                }
+            });
+
+            // Theme Toggle Logic
+            themeToggleInput.addEventListener('change', () => {
+                if (!themeToggleInput.checked) { 
+                    document.body.classList.remove('theme-light');
+                    document.body.classList.add('theme-dark');
+                } else {
+                    document.body.classList.remove('theme-dark');
+                    document.body.classList.add('theme-light');
+                }
+            });
+            
+            // Accent Color Dropdown Logic
+            colorSelect.addEventListener('change', (e) => {
+                const [colorVar, rgbVar] = e.target.value.split(':');
+                setAccent(colorVar, rgbVar);
+            });
+            
+            // Canvas Boundaries Toggle Logic (REMOVED)
+            
+            function updateCanvasSize() {
+                // Always set to bordered (2x Viewport)
+                content.style.width = `${window.innerWidth * 2}px`;
+                content.style.height = `${window.innerHeight * 2}px`;
+                
+                // Center the 2x canvas initially 
+                if (isPanning === false) {
+                    content.style.left = `${-window.innerWidth * 0.5}px`;
+                    content.style.top = `${-window.innerHeight * 0.5}px`;
+                    panOffsetX = parseFloat(content.style.left);
+                    panOffsetY = parseFloat(content.style.top);
+                }
+            }
+
+            // Simplified: Create medium note directly
+            createNoteBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                createNote('medium');
+                
+                // Add pulse animation
+                createNoteBtn.classList.add('pulsing');
+                setTimeout(() => {
+                    createNoteBtn.classList.remove('pulsing');
+                }, 500);
+            });
+
+
+            // --- 5. Canvas Panning Logic ---
+            
+            // Panning: Start
+            viewport.addEventListener('mousedown', (e) => {
+                if (e.target.closest('.note') || e.target.closest('button') || e.target.closest('#settings-panel')) return; 
+
+                e.preventDefault();
+                isPanning = true;
+                viewport.classList.add('panning');
+                
+                panOffsetX = parseFloat(content.style.left) || 0;
+                panOffsetY = parseFloat(content.style.top) || 0;
+                panStartX = e.clientX;
+                panStartY = e.clientY;
+            });
+            
+            // Panning: Move
+            document.addEventListener('mousemove', (e) => {
+                if (isPanning) {
+                    const dx = e.clientX - panStartX;
+                    const dy = e.clientY - panStartY;
+                    
+                    let newLeft = panOffsetX + dx;
+                    let newTop = panOffsetY + dy;
+                    
+                    // Boundary Logic (no longer needs 'isInfinite' check)
+                    const viewW = viewport.offsetWidth;
+                    const viewH = viewport.offsetHeight;
+
+                    const maxMoveX = viewW * 0.5; 
+                    const minMoveX = -viewW + maxMoveX; 
+                    const maxMoveY = viewH * 0.5; 
+                    const minMoveY = -viewH + maxMoveY; 
+                    
+                    newLeft = Math.min(maxMoveX, Math.max(minMoveX, newLeft));
+                    newTop = Math.min(maxMoveY, Math.max(minMoveY, newTop));
+                    
+                    // 1. Move notes (content layer)
+                    content.style.left = `${newLeft}px`;
+                    content.style.top = `${newTop}px`;
+                    
+                    // 2. Move background (dots layer) - Now 1:1
+                    viewport.style.backgroundPosition = `${newLeft}px ${newTop}px`;
+                }
+            });
+            
+            // Panning: End (Global to catch releases outside viewport)
+            document.addEventListener('mouseup', () => {
+                if (isPanning) {
+                    isPanning = false;
+                    viewport.classList.remove('panning');
+                    
+                    // Update pan offsets to the clamped values
+                    panOffsetX = parseFloat(content.style.left);
+                    panOffsetY = parseFloat(content.style.top);
+                }
+            });
+
+
+            // --- 6. Core Note Creation Function ---
+
+            function createNote(size) {
+                const noteSizes = { medium: { width: 300, height: 200 } };
+                const { width, height } = noteSizes[size];
+
+                const currentCanvasLeft = parseFloat(content.style.left) || 0;
+                const currentCanvasTop = parseFloat(content.style.top) || 0;
+                
+                const posX = (window.innerWidth / 2) - (width / 2) - currentCanvasLeft;
+                const posY = (window.innerHeight / 2) - (height / 2) - currentCanvasTop;
+
+                const note = document.createElement('div');
+                note.className = 'note';
+                note.style.width = `${width}px`;
+                note.style.height = `${height}px`;
+                note.style.left = `${posX}px`;
+                note.style.top = `${posY}px`;
+
+                note.innerHTML = `
+                    <div class="note-header">
+                        <span class="note-title" contenteditable="false" spellcheck="false">New Note</span>
+                        <div class="collapse-toggle"></div>
+                    </div>
+                    <div class="note-body">
+                        <textarea class="note-content" placeholder="Type here..." style="height: ${height - 44}px;"></textarea>
+                    </div>
+                `;
+
+                content.appendChild(note);
+
+                // --- 7. Add Listeners to the New Note ---
+                const header = note.querySelector('.note-header');
+                const title = note.querySelector('.note-title');
+                const contentTextarea = note.querySelector('.note-content');
+                const collapseToggle = note.querySelector('.collapse-toggle');
+                
+                note.style.boxShadow = '0 4px 12px rgba(0,0,0,0.4)';
+
+                // Title editing
+                title.addEventListener('dblclick', (e) => {
+                    e.stopPropagation();
+                    title.contentEditable = 'true';
+                    title.focus();
+                });
+                title.addEventListener('blur', () => {
+                    title.contentEditable = 'false';
+                    if (title.textContent.trim() === '') {
+                        updateTitleFromContent(title, contentTextarea);
+                    }
+                });
+                title.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        title.blur();
+                    }
+                });
+
+                // Auto-update title and Auto-resize textarea on input
+                contentTextarea.addEventListener('input', () => {
+                    updateTitleFromContent(title, contentTextarea);
+                    autoResizeNote(note, contentTextarea);
+                });
+                
+                // Collapse note
+                collapseToggle.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    note.classList.toggle('collapsed');
+                });
+
+                // Mouse Down (Start Drag or Resize)
+                note.addEventListener('mousedown', (e) => {
+                    e.stopPropagation();
+                    
+                    if (header.contains(e.target) && title.contentEditable !== 'true' && !title.contains(e.target)) {
+                        e.preventDefault(); 
+                        action = 'drag';
+                        activeElement = note;
+                        startX = e.clientX;
+                        startY = e.clientY;
+                        startLeft = note.offsetLeft;
+                        startTop = note.offsetTop;
+                        note.classList.add('is-dragging'); 
+                    } 
+                    else if (resizeEdge && !note.classList.contains('collapsed')) {
+                        e.preventDefault(); 
+                        action = 'resize';
+                        activeElement = note;
+                        startX = e.clientX;
+                        startY = e.clientY;
+                        startWidth = note.offsetWidth;
+                        startHeight = note.offsetHeight;
+                        startLeft = note.offsetLeft;
+                        startTop = note.offsetTop;
+                        note.classList.add('is-dragging'); 
+                    }
+                });
+                
+                // Mouse Move (Check for Resize Hover)
+                note.addEventListener('mousemove', (e) => {
+                    if (action) return; 
+
+                    const rect = note.getBoundingClientRect();
+                    const x = e.clientX - rect.left;
+                    const y = e.clientY - rect.top;
+                    
+                    if (note.classList.contains('collapsed')) {
+                        note.style.cursor = 'default';
+                        resizeEdge = null;
+                        if (header.contains(e.target)) header.style.cursor = 'move';
+                        return;
+                    }
+
+                    // Check for resize edges
+                    if (y < resizeBorderWidth) {
+                        note.style.cursor = 'n-resize';
+                        resizeEdge = 'top';
+                    } else if (y > note.offsetHeight - resizeBorderWidth) {
+                        note.style.cursor = 's-resize';
+                        resizeEdge = 'bottom';
+                    } else if (x < resizeBorderWidth) {
+                        note.style.cursor = 'w-resize';
+                        resizeEdge = 'left';
+                    } else if (x > note.offsetWidth - resizeBorderWidth) {
+                        note.style.cursor = 'e-resize';
+                        resizeEdge = 'right';
+                    } else {
+                        note.style.cursor = 'default';
+                        resizeEdge = null;
+                    }
+                    
+                    if (header.contains(e.target) && !resizeEdge) {
+                        header.style.cursor = 'move';
+                    } else if (!resizeEdge) {
+                        header.style.cursor = 'default';
+                    }
+                });
+                
+                // Mouse leave note
+                note.addEventListener('mouseleave', () => {
+                    if (!action) {
+                        note.style.cursor = 'default';
+                        resizeEdge = null;
+                    }
+                });
+            }
+
+            // --- 8. Global Mouse Handlers (for Note Drag/Resize) ---
+
+            document.addEventListener('mousemove', (e) => {
+                if (!activeElement || action === 'pan') return;
+
+                const dx = e.clientX - startX;
+                const dy = e.clientY - startY;
+
+                if (action === 'drag') {
+                    activeElement.style.left = `${startLeft + dx}px`;
+                    activeElement.style.top = `${startTop + dy}px`;
+                    
+                    // --- Directional Gradient Tail ---
+                    const speedX = e.clientX - startX;
+                    const speedY = e.clientY - startY;
+                    
+                    const speedScale = 0.6;
+                    
+                    const xOffset = -speedX * speedScale;
+                    const yOffset = -speedY * speedScale; 
+
+                    const clampedX = Math.min(Math.max(xOffset, -15), 15);
+                    const clampedY = Math.min(Math.max(yOffset, -15), 15);
+                    
+                    const shadowSpread = 20;
+                    const shadowColor = `rgba(var(--primary-accent-rgb), 0.7)`;
+
+                    activeElement.style.boxShadow = `
+                        ${clampedX}px ${clampedY}px ${shadowSpread}px 10px ${shadowColor}, 
+                        0 4px 12px rgba(0,0,0,0.4)
+                    `;
+                } 
+                else if (action === 'resize') {
+                    activeElement.style.boxShadow = '0 0 20px 8px rgba(var(--primary-accent-rgb), 0.8), 0 10px 25px rgba(0,0,0,0.6)';
+
+                    const minWidth = 150;
+                    const minHeight = 100;
+                    const noteTextarea = activeElement.querySelector('.note-content');
+
+                    if (resizeEdge === 'bottom') {
+                        let newHeight = startHeight + dy;
+                        if (newHeight < minHeight) newHeight = minHeight;
+                        activeElement.style.height = `${newHeight}px`;
+                        autoResizeNote(activeElement, noteTextarea);
+                    } else if (resizeEdge === 'right') {
+                        let newWidth = startWidth + dx;
+                        if (newWidth < minWidth) newWidth = minWidth;
+                        activeElement.style.width = `${newWidth}px`;
+                    } else if (resizeEdge === 'top') {
+                        let newHeight = startHeight - dy;
+                        let newTop = startTop + dy;
+                        if (newHeight < minHeight) { newHeight = minHeight; newTop = startTop + startHeight - minHeight; }
+                        activeElement.style.height = `${newHeight}px`;
+                        activeElement.style.top = `${newTop}px`;
+                        autoResizeNote(activeElement, noteTextarea);
+                    } else if (resizeEdge === 'left') {
+                        let newWidth = startWidth - dx;
+                        let newLeft = startLeft + dx;
+                        if (newWidth < minWidth) { newWidth = minWidth; newLeft = startLeft + startWidth - minWidth; }
+                        activeElement.style.width = `${newWidth}px`;
+                        activeElement.style.left = `${newLeft}px`;
+                    }
+                }
+            });
+
+            document.addEventListener('mouseup', () => {
+                if (activeElement) {
+                    activeElement.classList.remove('is-dragging'); 
+                    activeElement.style.boxShadow = ''; // Reset shadow, CSS :focus-within will take over if needed
+                }
+                activeElement = null;
+                action = null;
+            });
+
+            // --- 9. Helper Functions (Auto-Resize and Title) ---
+            
+            function autoResizeNote(noteEl, contentEl) {
+                // Ensure note is not collapsed before attempting resize
+                if (noteEl.classList.contains('collapsed')) return;
+                
+                contentEl.style.height = '0'; 
+                const scrollHeight = contentEl.scrollHeight;
+                
+                const headerHeight = noteEl.querySelector('.note-header').offsetHeight;
+                const notePadding = 24; 
+                const newNoteHeight = Math.max(100, scrollHeight + headerHeight + notePadding); 
+                
+                noteEl.style.height = `${newNoteHeight}px`;
+                contentEl.style.height = `${scrollHeight}px`; 
+            }
+
+            function updateTitleFromContent(titleEl, contentEl) {
+                const titleText = titleEl.textContent.trim();
+                if (titleText === 'New Note' || titleText === '') {
+                    const contentText = contentEl.value.trim();
+                    if (contentText.length > 0) {
+                        titleEl.textContent = contentText.substring(0, 15) + (contentText.length > 15 ? '...' : '');
+                    } else {
+                        titleEl.textContent = 'New Note';
+                    }
+                }
+            }
+            
+            // Initial calls
+            updateCanvasSize();
+            window.addEventListener('resize', updateCanvasSize);
+        });
+    </script>
+</body>
+</html>
+
